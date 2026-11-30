@@ -90,6 +90,63 @@ Blobs de RF, `--reset-type watchdog-reset`, alias de LED/botón, puerto USB de c
 
 <!-- Pegá las entradas nuevas debajo de esta línea, la más reciente arriba. -->
 
+## e02.6 — Provocar "mi opción quedó en `n`" y diagnosticarlo con método
+
+**Fecha:** 2026-11-27 · **Sesiones:** 1 · **Target:** esp32s3_devkitc/esp32s3/procpu
+**Zephyr:** v4.5.0-rc3-10-gbc5d59d1b665 · **Commit:** `e02.6: diagnostico de opcion en n` (-)
+**Estado:** ✅ checkpoint verificado
+
+### Objetivo
+Provocar a propósito el caso en que una opción asignada a `y` queda en `n`, y escribir un procedimiento para diagnosticarlo.
+Checkpoint: el procedimiento de diagnóstico queda escrito en la bitácora.
+
+### Qué hice
+- Dejé `CONFIG_LOG=n` en `prj.conf` y agregué `CONFIG_FEATURE_CONDITIONAL_USE_LOG=y`, una opción cuya dependencia (`LOG`) no se cumple.
+- Compilé, flasheé y miré el monitor:
+
+```bash
+west build -p always -b esp32s3_devkitc/esp32s3/procpu ./etapas/e02-kconfig
+grep -E "FEATURE_CONDITIONAL" build/zephyr/.config
+west flash && west espressif monitor -p /dev/ttyUSB0
+west build -t menuconfig     # buscar con /FEATURE_CONDITIONAL_USE_LOG
+```
+
+Archivos tocados: `etapas/e02-kconfig/prj.conf` (experimento; ver Pendiente)
+
+### Resultado
+- Kconfig emitió un warning, pero el build **no abortó** y el binario se generó y se flasheó (FLASH 135124 B):
+
+```text
+warning: FEATURE_CONDITIONAL_USE_LOG (defined at .../etapas/e02-kconfig/Kconfig:48) was assigned
+the value 'y' but got the value 'n'. Check these unsatisfied dependencies: LOG (=n).
+```
+
+- `USE_LOG` no aparece en `build/zephyr/.config`.
+- El firmware imprime `Feature conditional is enabled with PRINTK!`, o sea que la opción no tuvo efecto.
+- En menuconfig, *Symbol information* muestra `Value: n` y `Direct dependencies (=n): FEATURE_CONDITIONAL(=y) && LOG(=n)`.
+
+### Procedimiento de diagnóstico: "asigné `CONFIG_X=y` y no tuvo efecto"
+1. **Leer los warnings de Kconfig del build.** `was assigned the value 'y' but got the value 'n'` más `unsatisfied dependencies: ...` apunta directo a la causa. Solo aparece si la opción fue asignada en un `.conf` o con `-D`; que no haya warning no descarta el problema.
+2. **Mirar el `.config` final** (`build/zephyr/.config`):
+   - el símbolo **no aparece** → está oculto por una dependencia no satisfecha;
+   - `# CONFIG_X is not set` → es visible y está en `n` (ver e02.5, corrida con `LOG=y` y `USE_LOG=n`).
+3. **Abrir menuconfig y buscar el símbolo con `/`.** Leer *Symbol information*: en `Direct dependencies (=n)` cada dependencia muestra su valor actual, y la que está en `=n` es la que bloquea.
+4. **Si las dependencias se cumplen, buscar quién pisa el valor en las fuentes** (no en el `.config`). El log del build lista qué se cargó y en qué orden, y el último gana: defconfig de la placa, `prj.conf`, otros `.conf` (`boards/<placa>.conf`, `EXTRA_CONF_FILE`) y `-DCONFIG_...` (queda en `build/CMakeCache.txt`).
+5. **Arreglar:** activar la dependencia (aquí `CONFIG_LOG=y`) o corregir el `.conf` que pisa el valor.
+6. **Verificar:** recompilar y comprobar que el warning desapareció y que `.config` muestra `CONFIG_X=y`.
+
+Si el símbolo no existe en absoluto (no solo está en `n`), mirar `build/Kconfig/` y `build/zephyr/kconfig/sources.txt` para ver si el Kconfig que lo define se cargó.
+
+### Evidencia
+- `docs/evidencias/e02/02.6-option-no-setted.md` — build, flash y monitor de la corrida provocada, y el procedimiento paso a paso con la salida de cada paso
+
+### Qué aprendí y pendiente
+- **Aprendizaje:** una opción asignada a `y` puede quedar en `n` sin que falle nada: el warning de Kconfig es la única señal, y no aborta el build (a diferencia del valor fuera de `range` de e02.3). Por eso el primer paso es leer los warnings y el segundo mirar el `.config`, no el `prj.conf`. El `.config` es el resultado; las fuentes son los `.conf`.
+- **Pendiente:**
+  - El paso 4 del procedimiento no se ejercito en esta corrida (las dependencias no se cumplían). Falta probarlo con un caso donde otro `.conf` o un `-D` pise el valor.
+  - Medir con `rom_report` para el entregable de la etapa.
+  - Defensa de la etapa.
+
 ## e02.5 — Opción propia que depende de un símbolo del sistema (`depends on LOG`)
 
 **Fecha:** 2026-11-26 · **Sesiones:** 1 · **Target:** esp32s3_devkitc/esp32s3/procpu
