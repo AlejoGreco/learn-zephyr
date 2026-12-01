@@ -296,7 +296,7 @@ Copiala a tu `README.md`. La columna **Requiere** te dice qué podés empezar ho
 | --- | --- | --- | --- | --- | --- |
 | 0 | Entorno, west y toolchain | tronco | — | ambos | ✅ |
 | 1 | Anatomía de la app y build system | tronco | E0 | ambos | ✅ |
-| 2 | Kconfig | tronco | E1 | ambos | ⬜ |
+| 2 | Kconfig | tronco | E1 | ambos | ✅ |
 | 3 | Devicetree | tronco | E1 | ambos | ⬜ |
 | 4 | Modelo de drivers y GPIO | H | E3 | ESP32-S3 | ⬜ |
 | 5 | Threads y scheduling | K | E1 | native_sim | ⬜ |
@@ -475,9 +475,9 @@ los tamaños medidos.
 
 ### Criterios de aceptación
 
-- [ ] Las tres variantes compilan y el `rom_report` muestra diferencias coherentes.
-- [ ] Usás `IS_ENABLED()` donde `#ifdef` sería peor, y podés justificarlo.
-- [ ] Tenés un método (no prueba y error) para "¿por qué mi `CONFIG_X=y` no tuvo efecto?".
+- [X] Las tres variantes compilan y el `rom_report` muestra diferencias coherentes.
+- [X] Usás `IS_ENABLED()` donde `#ifdef` sería peor, y podés justificarlo.
+- [X] Tenés un método (no prueba y error) para "¿por qué mi `CONFIG_X=y` no tuvo efecto?".
 
 ### Defensa
 

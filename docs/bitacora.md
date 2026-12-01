@@ -90,6 +90,30 @@ Blobs de RF, `--reset-type watchdog-reset`, alias de LED/botón, puerto USB de c
 
 <!-- Pegá las entradas nuevas debajo de esta línea, la más reciente arriba. -->
 
+## Defensa e02
+
+**Entregable:** `Kconfig` propio (`etapas/e02-kconfig/Kconfig`) + tres variantes de `prj.conf` con tamaños medidos y `rom_report`: [02-entregable-variantes.md](evidencias/e02/02-entregable-variantes.md). Resumen de la medición (FLASH, ESP32-S3):
+
+| Variante | FLASH |
+| --- | --- |
+| A — `LOG=y`, `USE_LOG=y` | 136308 B |
+| B — `LOG=y`, `USE_LOG=n` | 136276 B |
+| C — `LOG=n` | 135124 B |
+
+**Regla de los dos targets:** las tres variantes también compilan sin warnings en `native_sim` y corren con la misma salida (`LOG_INF` en A, `printk` en B y C). Detalle en la sección `native_sim` del entregable.
+
+**1. ¿Cuál es la diferencia entre `default y` y `select`?**
+
+Respuesta: El default es un valor sugerido inicial para una configuracion si el usuario no especifica nada, se puede modificar por `prj.conf` o por cmake y respeta las dependencias `depends on` (se ignora el default si no se cumplen). Select es una dependencia inversa, la config que la ejecuta activa una opcion externa, idependientemente de si sus dependencias estan activas y no es modificable por el usuario.
+
+**2. ¿Por qué `#ifdef CONFIG_FOO` puede ocultar errores que `IS_ENABLED()` no oculta?**
+
+Respuesta: Porque `#ifdef CONFIG_FOO` remueve el bloque de codigo si no esta definida la macro, antes de que el compilador de C la vea, por lo que hasta que la MACRO no este definida, escapa al chequeo del compilador y un cambio de api del codigo removido en la precompilacion puede ser ignorado hasta el momento eventual donde se active esa config.
+
+**3. ¿Dónde buscás todas las opciones disponibles de un subsistema?**
+
+Respuesta: las busco  en menuconfig en informacion del simbolo `west build -b <board> -t menuconfig`. Busco el subsistema  con la `/NOMBRE_SISTEMA` y te muesta todas la configuraciones asociadas, dependencias y valores actuales. Otra opcion es el buscador oficial en la doc de zephyr [Kconfig Searcher](https://docs.zephyrproject.org/latest/kconfig.html)
+
 ## e02.6 — Provocar "mi opción quedó en `n`" y diagnosticarlo con método
 
 **Fecha:** 2026-11-27 · **Sesiones:** 1 · **Target:** esp32s3_devkitc/esp32s3/procpu
@@ -143,9 +167,8 @@ Si el símbolo no existe en absoluto (no solo está en `n`), mirar `build/Kconfi
 ### Qué aprendí y pendiente
 - **Aprendizaje:** una opción asignada a `y` puede quedar en `n` sin que falle nada: el warning de Kconfig es la única señal, y no aborta el build (a diferencia del valor fuera de `range` de e02.3). Por eso el primer paso es leer los warnings y el segundo mirar el `.config`, no el `prj.conf`. El `.config` es el resultado; las fuentes son los `.conf`.
 - **Pendiente:**
-  - El paso 4 del procedimiento no se ejercito en esta corrida (las dependencias no se cumplían). Falta probarlo con un caso donde otro `.conf` o un `-D` pise el valor.
-  - Medir con `rom_report` para el entregable de la etapa.
-  - Defensa de la etapa.
+  - (opcional) El paso 4 del procedimiento no se ejercito en esta corrida (las dependencias no se cumplían). Falta probarlo con un caso donde otro `.conf` o un `-D` pise el valor.
+- **Resuelto:** `rom_report` del entregable y defensa de la etapa (ver "Defensa e02").
 
 ## e02.5 — Opción propia que depende de un símbolo del sistema (`depends on LOG`)
 
