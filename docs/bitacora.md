@@ -90,6 +90,72 @@ Blobs de RF, `--reset-type watchdog-reset`, alias de LED/botón, puerto USB de c
 
 <!-- Pegá las entradas nuevas debajo de esta línea, la más reciente arriba. -->
 
+## e03.1 — Mapa de nodos del `zephyr.dts` de la placa
+
+**Fecha:** 2026-12-12 · **Sesiones:** 3 · **Target:** esp32s3_devkitc/esp32s3/procpu
+**Zephyr:** v4.5.0-rc3-10-gbc5d59d1b665 (`bc5d59d1b66`) · **Commit:** `e03.1: mapa de nodos del devicetree` (-)
+**Estado:** ✅ checkpoint verificado
+
+### Objetivo
+Leer `build/zephyr/zephyr.dts` y mapear los nodos relevantes: consola, controladores GPIO, buses I2C/SPI y el nodo `gpio-keys` del botón BOOT.
+Checkpoint: `docs/evidencias/e03/dt-mapa.md` con el árbol relevante.
+
+### Lectura dirigida
+- **Qué problema resuelve:** el Devicetree describe *qué hardware existe y cómo está conectado*, separado del código. Se procesa en build time y se convierte en macros de C (`devicetree_generated.h`): no hay parsing en runtime. No se programa contra el DT, sino contra las macros que genera.
+- **APIs / opciones centrales (2–3):**
+    - `build/zephyr/zephyr.dts`: el árbol final ya fusionado (SoC `.dtsi` + placa `.dts` + overlays), con comentarios `/* in archivo:línea */` que dicen de dónde salió cada propiedad.
+    - `chosen` y `aliases`: puntos de entrada que eligen nodos por rol (`zephyr,console = &uart0`, `sw0 = &button0`).
+    - `pinctrl-0` / `pinmux`: en el ESP32-S3 la GPIO matrix permite sacar casi cualquier señal por casi cualquier pin, así que el pinctrl define el ruteo señal ↔ GPIO.
+- **Limitación que menciona la doc:** 
+    - [Build Time]: Si deshabilitas un nodo padre asignándole `status = "disabled";`, sus nodos hijos **no se deshabilitan automáticamente**.
+    - [Build Time]: Dado que la API de `zephyr/devicetree.h` se basa en la expansión en cascada de macros del preprocesador, un error de sintaxis o un identificador incorrecto puede generar mensajes de error de compilación extremadamente largos e indescifrables.
+    - [C Programming]: **Los identificadores de nodo no son valores ni variables:** Un *node identifier* (como `DT_NODELABEL(i2c1)`) es una macro de preprocesador C, no una variable, dirección de memoria o tipo de dato.
+- **Fuentes leídas:** [Cuaderno NotebookLM](https://notebook.google.com/notebook/f26a63d8-ac5b-4c68-923d-04f407143172), contrastado con la doc oficial:
+    - [Syntax and structure → `status`](https://docs.zephyrproject.org/latest/build/dts/intro-syntax-structure.html): «a child node is not implicitly disabled when its parent node is disabled».
+    - [Troubleshooting → Do not track macro expansion](https://docs.zephyrproject.org/latest/build/dts/troubleshooting.html): «Compiler messages for devicetree errors can sometimes be very long».
+    - [API usage → Node identifiers](https://docs.zephyrproject.org/latest/build/dts/api-usage.html): «Node identifiers are not values».
+
+### Qué hice
+1. Compilé la app de la etapa para generar el `zephyr.dts`.
+2. Partí de `chosen` para encontrar la consola (`zephyr,console = &uart0`) y después busqué por `compatible` cada tipo de nodo.
+3. Seguí cada `pinctrl-0` hasta su nodo en `pin-controller` y decodifiqué los `pinmux` con `ESP32_PINMUX` (`esp-pinctrl-common.h`), verificando contra los macros del `esp32s3_devkitc-pinctrl.dtsi`.
+4. Decodifiqué `gpios` del botón BOOT (`#gpio-cells = 2` → pin + flags).
+
+```bash
+west build -p always -b esp32s3_devkitc/esp32s3/procpu ./etapas/e03-device-tree/
+grep -n -A11 'chosen {' build/zephyr/zephyr.dts
+grep -n 'compatible = ".*uart' build/zephyr/zephyr.dts   # idem .*gpio, .*i2c, .*spi, gpio-keys
+grep -n -A15 '<label>_default:' build/zephyr/zephyr.dts  # nodos pinctrl
+```
+
+Archivos tocados: `etapas/e03-device-tree/*` (copia de la app de e02), `docs/evidencias/e03/*`
+
+### Resultado
+
+| Nodo | Estado | Pines (de `pinmux` / `gpios`) |
+| --- | --- | --- |
+| `uart0` (consola, 115200) | okay | TX = GPIO43 (`output-high`), RX = GPIO44 (`bias-pull-up`) |
+| `gpio0` / `gpio1` | okay | 32 + 22 pines |
+| `i2c0` | disabled | SDA = GPIO1, SCL = GPIO2 (open-drain, pull-up) |
+| `i2c1` | disabled | SDA = GPIO4, SCL = GPIO5 (open-drain, pull-up) |
+| `spi2` (FSPI) | okay | MISO = GPIO13, SCLK = GPIO12, CS0 = GPIO10, MOSI = GPIO11 (`output-low`) |
+| `spi3` | okay | MISO = GPIO40, SCLK = GPIO21, CS0 = GPIO14, MOSI = GPIO41 (`output-low`) |
+| `button0` (`gpio-keys`) | — | `<&gpio0 0 0x11>` → GPIO0, `GPIO_PULL_UP \| GPIO_ACTIVE_LOW` |
+
+### Evidencia
+- [dt-mapa.md](evidencias/e03/dt-mapa.md) — árbol relevante con los pines decodificados (checkpoint)
+- [03.1-dt-map-gen.md](evidencias/e03/03.1-dt-map-gen.md) — compilación, greps por nodo y sección "Decodificación de `pinmux`" con tablas por periférico
+
+### Particularidades de la placa
+- GPIO matrix del ESP32-S3: los macros `SPIM2_MOSI_GPIO11` etc. existen para cada combinación señal/pin; el valor numérico empaqueta `pin | sig_i << 6 | sig_o << 15`, con `0x1FF` = sin señal.
+- SPI2 aparece como **FSPI** en el mapa de señales (`esp32s3-gpio-sigmap.h`).
+- GPIO33-37 se evitan para SPI3 porque los usa la PSRAM octal.
+- Botón BOOT = GPIO0 (pin de strapping), activo en bajo con pull-up interno.
+
+### Qué aprendí y pendiente
+- **Aprendizaje:** el `zephyr.dts` es el árbol final y sus comentarios `/* in ...:línea */` llevan directo a la fuente. En ESP32 el `pinmux` es un número empaquetado que se decodifica a mano. Un nodo pinctrl tiene varios grupos cuando sus pines necesitan propiedades eléctricas distintas (`output-high`, `bias-pull-up`, `output-low`). Las celdas de una referencia (`gpios`) las fija el `#xxx-cells` del proveedor.
+- **Pendiente:** por qué el `.dtsi` pone `output-low` solo en MOSI no está documentado en la fuente (hipótesis: nivel de reposo conocido). El alias real del botón y su pin se formalizan en 3.2.
+
 ## Defensa e02
 
 **Entregable:** `Kconfig` propio (`etapas/e02-kconfig/Kconfig`) + tres variantes de `prj.conf` con tamaños medidos y `rom_report`: [02-entregable-variantes.md](evidencias/e02/02-entregable-variantes.md). Resumen de la medición (FLASH, ESP32-S3):
