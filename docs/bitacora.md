@@ -90,10 +90,72 @@ Blobs de RF, `--reset-type watchdog-reset`, alias de LED/botón, puerto USB de c
 
 <!-- Pegá las entradas nuevas debajo de esta línea, la más reciente arriba. -->
 
+## e03.3 — Primer overlay: alias propio `switch-boot`
+
+**Fecha:** 2026-12-13 · **Sesiones:** 1 · **Target:** esp32s3_devkitc/esp32s3/procpu
+**Zephyr:** v4.5.0-rc3-10-gbc5d59d1b665 (`bc5d59d1b66`) · **Commit:** `e03.3: primer overlay con alias propio` (-)
+**Estado:** ✅ checkpoint verificado
+
+### Objetivo
+Escribir el primer overlay de la app agregando un alias propio que apunte a un nodo existente.
+Checkpoint: el alias aparece en `build/zephyr/zephyr.dts`, comparado contra la compilación sin overlay.
+
+### Qué hice
+1. Creé `app.overlay` en la raíz de la app con un alias `switch-boot` apuntando al nodo `button0` (el mismo que usa `sw0`, encontrado en 3.2).
+2. Recompilé en limpio y busqué el bloque `aliases` en el árbol final.
+3. Generé el árbol sin overlay en otra carpeta (solo CMake, con un overlay vacío en `DTC_OVERLAY_FILE` para que no tome `app.overlay`) y lo comparé con `diff`.
+
+```dts
+/ {
+    aliases {
+        switch-boot = &button0;
+    };
+};
+```
+
+```bash
+west build -p always -b esp32s3_devkitc/esp32s3/procpu ./etapas/e03-device-tree/
+grep -n -A7 "aliases {" build/zephyr/zephyr.dts
+: > /tmp/vacio.overlay
+west build -p always --cmake-only -d /tmp/build-sin-overlay -b esp32s3_devkitc/esp32s3/procpu ./etapas/e03-device-tree/ -- -DDTC_OVERLAY_FILE=/tmp/vacio.overlay
+diff -u -b /tmp/build-sin-overlay/zephyr/zephyr.dts build/zephyr/zephyr.dts
+```
+
+Archivos tocados: `etapas/e03-device-tree/app.overlay`, `docs/evidencias/e03/03.3-dt-first-overlay.md`
+
+### Resultado
+CMake detectó el overlay solo, sin pasar `DTC_OVERLAY_FILE`:
+
+```text
+-- Found devicetree overlay: /home/uki/Documentos/codigos/learn-zephyr/etapas/e03-device-tree/app.overlay
+```
+
+`diff -u -b` entre el `zephyr.dts` sin overlay y con overlay: en todo el archivo hay una sola línea agregada.
+
+```diff
+@@ -27,6 +27,7 @@
+ 		sw0 = &button0;        /* in zephyr/boards/espressif/esp32s3_devkitc/esp32s3_devkitc_procpu.dts:22 */
++		switch-boot = &button0; /* in ../Documentos/codigos/learn-zephyr/etapas/e03-device-tree/app.overlay:3 */
+ 	};
+```
+
+Sin `-b`, las otras líneas de `aliases` también aparecen como cambiadas, pero solo porque se corrió la alineación de los comentarios.
+
+El comentario `/* in ...app.overlay:3 */` confirma que la propiedad viene del overlay. `sw0` sigue
+existiendo: ahora hay dos alias para el mismo nodo `button0`.
+
+### Evidencia
+- [03.3-dt-first-overlay.md](evidencias/e03/03.3-dt-first-overlay.md) — salida del build con el overlay, bloque `aliases` antes y después, y `diff` real del `zephyr.dts` sin y con overlay
+
+### Qué aprendí y pendiente
+- **Aprendizaje:** un overlay agrega o pisa propiedades sobre el árbol de la board sin tocar Zephyr. Si se llama `app.overlay` y está en la raíz de la app, el build lo toma solo. Tambien puede haber overlays especificos por placa dentro de `boards/<BOARD>.overlay`. En `zephyr.dts` los comentarios `/* in archivo:línea */` permiten ver qué propiedad vino de cada archivo.
+- **Pendiente:** 3.4, leer desde C una propiedad numérica y un string del DT.
+- **Pendiente (bloquea 3.6 y la regla de los dos targets):** `app.overlay` se aplica a todas las placas y `native_sim` no tiene la etiqueta `button0`. Al compilar para `native_sim` el build se corta en CMake con `devicetree error: /aliases: undefined node label 'button0'`, antes de que pueda aparecer mi propio mensaje de error. Solución prevista: mover el alias a un overlay específico de la placa (`boards/esp32s3_devkitc_procpu.overlay`, confirmando el nombre con `Found devicetree overlay:`).
+
 ## e03.2 — Alias y pin reales del nodo `gpio-keys`
 
 **Fecha:** 2026-12-13 · **Sesiones:** 1 · **Target:** esp32s3_devkitc/esp32s3/procpu
-**Zephyr:** v4.5.0-rc3-10-gbc5d59d1b665 (`bc5d59d1b66`) · **Commit:** `e03.2: alias y pin del boton BOOT` (-)
+**Zephyr:** v4.5.0-rc3-10-gbc5d59d1b665 (`bc5d59d1b66`) · **Commit:** `e03.2: alias y pin del boton BOOT` (154e51c)
 **Estado:** ✅ checkpoint verificado
 
 ### Objetivo
