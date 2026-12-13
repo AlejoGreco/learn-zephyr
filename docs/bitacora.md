@@ -90,10 +90,63 @@ Blobs de RF, `--reset-type watchdog-reset`, alias de LED/botón, puerto USB de c
 
 <!-- Pegá las entradas nuevas debajo de esta línea, la más reciente arriba. -->
 
+## e03.2 — Alias y pin reales del nodo `gpio-keys`
+
+**Fecha:** 2026-12-13 · **Sesiones:** 1 · **Target:** esp32s3_devkitc/esp32s3/procpu
+**Zephyr:** v4.5.0-rc3-10-gbc5d59d1b665 (`bc5d59d1b66`) · **Commit:** `e03.2: alias y pin del boton BOOT` (-)
+**Estado:** ✅ checkpoint verificado
+
+### Objetivo
+Encontrar el nodo `gpio-keys` y anotar el nombre real de su alias y su pin, sin asumir `sw0`.
+Checkpoint: citar la línea del `.dts` de la board donde está definido.
+
+### Qué hice
+1. En el árbol final (`build/zephyr/zephyr.dts`) busqué el nodo con `compatible = "gpio-keys"` y su hijo.
+2. Busqué en `aliases` qué alias apunta a ese hijo (`&button0`).
+3. Seguí los comentarios `/* in archivo:línea */` hasta el `.dts` de la board y confirmé las líneas en la fuente.
+
+```bash
+grep -n -B1 -A8 "gpio-keys" build/zephyr/zephyr.dts
+grep -n -A6 "aliases {" build/zephyr/zephyr.dts
+grep -n -A7 -B1 ".*gpio-keys" ~/zephyrproject/zephyr/boards/espressif/esp32s3_devkitc/esp32s3_devkitc_procpu.dts
+grep -n -A5 "aliases {" ~/zephyrproject/zephyr/boards/espressif/esp32s3_devkitc/esp32s3_devkitc_procpu.dts
+```
+
+Archivos tocados: `docs/evidencias/e03/03.2-dt-switch-alias.md`
+
+### Resultado
+
+| Dato | Valor | Fuente (`boards/espressif/esp32s3_devkitc/esp32s3_devkitc_procpu.dts`) |
+| --- | --- | --- |
+| Nodo `gpio-keys` | `/buttons` | línea 35 (`compatible = "gpio-keys";`) |
+| Nodo hijo | `button0: button_0`, `label = "BOOT Button"` | líneas 37 y 39 |
+| Pin | `<&gpio0 0 (GPIO_PULL_UP \| GPIO_ACTIVE_LOW)>` → GPIO0 | línea 38 |
+| Alias | `sw0 = &button0;` | línea 22 |
+
+```text
+22-		sw0 = &button0;
+35:		compatible = "gpio-keys";
+37-		button0: button_0 {
+38-			gpios = <&gpio0 0 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)>;
+```
+
+En esta placa el alias sí es `sw0`, pero ahora está verificado en la fuente, no asumido.
+
+### Evidencia
+- [03.2-dt-switch-alias.md](evidencias/e03/03.2-dt-switch-alias.md) — greps sobre `zephyr.dts` y sobre el `.dts` de la board, con las líneas citadas
+
+### Particularidades de la placa
+- El botón BOOT es GPIO0, un pin de strapping: mantenerlo apretado durante el reset entra al bootloader ROM.
+- En `zephyr.dts` los flags aparecen ya resueltos (`0x11` = `GPIO_PULL_UP` `0x10` | `GPIO_ACTIVE_LOW` `0x1`); en la fuente aparecen con los nombres de los macros.
+
+### Qué aprendí y pendiente
+- **Aprendizaje:** el alias es la vía portable para llegar al botón, y su nombre depende de la board: hay que leerlo en `aliases`, no suponerlo. Los comentarios `/* in ...:línea */` del `zephyr.dts` dicen directamente qué línea citar. `grep -B N` muestra el contexto previo (acá, el nombre del nodo padre `buttons {`).
+- **Pendiente:** 3.3, overlay con un alias propio que apunte a un nodo existente.
+
 ## e03.1 — Mapa de nodos del `zephyr.dts` de la placa
 
 **Fecha:** 2026-12-12 · **Sesiones:** 3 · **Target:** esp32s3_devkitc/esp32s3/procpu
-**Zephyr:** v4.5.0-rc3-10-gbc5d59d1b665 (`bc5d59d1b66`) · **Commit:** `e03.1: mapa de nodos del devicetree` (-)
+**Zephyr:** v4.5.0-rc3-10-gbc5d59d1b665 (`bc5d59d1b66`) · **Commit:** `e03.1: mapa de nodos del devicetree` (227a134)
 **Estado:** ✅ checkpoint verificado
 
 ### Objetivo
@@ -183,7 +236,7 @@ Respuesta: las busco  en menuconfig en informacion del simbolo `west build -b <b
 ## e02.6 — Provocar "mi opción quedó en `n`" y diagnosticarlo con método
 
 **Fecha:** 2026-11-27 · **Sesiones:** 1 · **Target:** esp32s3_devkitc/esp32s3/procpu
-**Zephyr:** v4.5.0-rc3-10-gbc5d59d1b665 · **Commit:** `e02.6: diagnostico de opcion en n` (-)
+**Zephyr:** v4.5.0-rc3-10-gbc5d59d1b665 · **Commit:** `e02.6: diagnostico de opcion en n` (b8f28b3)
 **Estado:** ✅ checkpoint verificado
 
 ### Objetivo
@@ -239,7 +292,7 @@ Si el símbolo no existe en absoluto (no solo está en `n`), mirar `build/Kconfi
 ## e02.5 — Opción propia que depende de un símbolo del sistema (`depends on LOG`)
 
 **Fecha:** 2026-11-26 · **Sesiones:** 1 · **Target:** esp32s3_devkitc/esp32s3/procpu
-**Zephyr:** v4.5.0-rc3-10-gbc5d59d1b665 · **Commit:** `e02.5: depends on de un subsistema (LOG)` (-)
+**Zephyr:** v4.5.0-rc3-10-gbc5d59d1b665 · **Commit:** `e02.5: depends on de un subsistema (LOG)` (8c0aa0a)
 **Estado:** ✅ checkpoint verificado
 
 ### Objetivo
@@ -348,7 +401,7 @@ Con `=n` Kconfig emitió dos warnings: `FEATURE_CONDITIONAL_TIMEOUT was assigned
 ## e02.3 — `choice` de velocidad y `range` de timeout en Kconfig
 
 **Fecha:** 2026-11-23 · **Sesiones:** 1 · **Target:** esp32s3_devkitc/esp32s3/procpu
-**Zephyr:** v4.5.0-rc3-10-gbc5d59d1b665 (`bc5d59d1b6657cfeef30124b818c8fbd69da68ac`) · **Commit:** `e02.3: choice de velocidad y range de timeout` (-)
+**Zephyr:** v4.5.0-rc3-10-gbc5d59d1b665 (`bc5d59d1b6657cfeef30124b818c8fbd69da68ac`) · **Commit:** `e02.3: choice de velocidad y range de timeout` (a841090)
 **Estado:** ✅ checkpoint verificado
 
 ### Objetivo
@@ -471,7 +524,7 @@ Salida de `rom_report` para comprobar la inclusion en el arbol de compilacion de
 ## e02.1 — Navegar menuconfig y buscar opciones conocidas
 
 **Fecha:** 2026-11-22 · **Sesiones:** 1 · **Target:** esp32s3_devkitc/esp32s3/procpu
-**Zephyr:** v4.5.0-rc3-10-gbc5d59d1b665 (`bc5d59d1b6657cfeef30124b818c8fbd69da68ac`) · **Commit:** `e02.1: Búsqueda de opciones con menuconfig` (-)
+**Zephyr:** v4.5.0-rc3-10-gbc5d59d1b665 (`bc5d59d1b6657cfeef30124b818c8fbd69da68ac`) · **Commit:** `e02.1: Búsqueda de opciones con menuconfig` (7094e4a)
 **Estado:** ✅ checkpoint verificado
 
 ### Objetivo
@@ -551,7 +604,7 @@ Es importante aclarar que pasar una variable por línea de comandos `-DCONFIG_X=
 ## e01.6 — Compilacion condicional
 
 **Fecha:** 2026-11-16 · **Sesiones:** 1 · **Target:** ambos
-**Zephyr:** v4.5.0-rc3-10-gbc5d59d1b665 (`bc5d59d1b6657cfeef30124b818c8fbd69da68ac`) · **Commit:** `e01.6: Archivo fuente condicional segun opcion Kconfig` (pendiente)
+**Zephyr:** v4.5.0-rc3-10-gbc5d59d1b665 (`bc5d59d1b6657cfeef30124b818c8fbd69da68ac`) · **Commit:** `e01.6: Archivo fuente condicional segun opcion Kconfig` (c5aedc2)
 **Estado:** ✅ checkpoint verificado
 
 ### Objetivo
@@ -731,7 +784,7 @@ Se encontro que los nodos `zephyr,console` y `zephyr,shell-uart` utilizan ambos 
 ## e01.3 — Configuracion de software orden de precedencia en .conf
 
 **Fecha:** 2026-11-12 · **Sesiones:** 1 · **Target:** ambos
-**Zephyr:** v4.5.0-rc3-10-gbc5d59d1b665 (`bc5d59d1b6657cfeef30124b818c8fbd69da68ac`) · **Commit:** `e01.3: Precedencia prj.conf vs boards/<board>.conf` (-)
+**Zephyr:** v4.5.0-rc3-10-gbc5d59d1b665 (`bc5d59d1b6657cfeef30124b818c8fbd69da68ac`) · **Commit:** `e01.3: Precedencia prj.conf vs boards/<board>.conf` (dfe94d6)
 **Estado:** ✅ checkpoint verificado
 
 ### Objetivo
@@ -807,7 +860,7 @@ Kconfig header saved to '/home/uki/Documentos/codigos/learn-zephyr/build/zephyr/
 ## e01.2 — Configuracion de software .conf segun target (board)
 
 **Fecha:** 2026-11-11 · **Sesiones:** 1 · **Target:** ambos
-**Zephyr:** v4.5.0-rc3-10-gbc5d59d1b665 (`bc5d59d1b6657cfeef30124b818c8fbd69da68ac`) · **Commit:** `e01.2: Configs de software distintas segun board` (-)
+**Zephyr:** v4.5.0-rc3-10-gbc5d59d1b665 (`bc5d59d1b6657cfeef30124b818c8fbd69da68ac`) · **Commit:** `e01.2: Configs de software distintas segun board` (b094084)
 **Estado:** ✅ checkpoint verificado
 
 ### Objetivo
