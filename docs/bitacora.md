@@ -90,10 +90,82 @@ Blobs de RF, `--reset-type watchdog-reset`, alias de LED/botón, puerto USB de c
 
 <!-- Pegá las entradas nuevas debajo de esta línea, la más reciente arriba. -->
 
+## e03.4 — Propiedades del DT leídas desde C
+
+**Fecha:** 2026-12-13 · **Sesiones:** 1 · **Target:** esp32s3_devkitc/esp32s3/procpu
+**Zephyr:** v4.5.0-rc3-10-gbc5d59d1b665 (`bc5d59d1b66`) · **Commit:** `e03.4: propiedades del DT leidas desde C` (-)
+**Estado:** ✅ checkpoint verificado
+
+### Objetivo
+Leer desde C una propiedad numérica y un string del devicetree.
+Checkpoint: los valores impresos coinciden con el `.dts`.
+
+### Qué hice
+1. Creé el módulo `dt_props` (`include/dt_props.h` + `src/dt_props.c`) y lo sumé a `target_sources` en `CMakeLists.txt`.
+2. Elegí dos propiedades de nodos que ya conocía de 3.1–3.3:
+   - **Numérica:** `clock-frequency` de `i2c0`, accedida por node label.
+   - **String:** `label` del botón BOOT, accedida por mi alias `switch-boot` de 3.3.
+3. Llamé a `dt_props_print()` desde `main()`, compilé, flasheé y comparé la salida con `build/zephyr/zephyr.dts`.
+
+```c
+#include <zephyr/devicetree.h>
+
+#define I2C0_NODE     DT_NODELABEL(i2c0)
+#define SWITCH_NODE   DT_ALIAS(switch_boot)   /* alias "switch-boot": guiones → '_' */
+
+DT_PROP(I2C0_NODE, clock_frequency);   /* "clock-frequency" → clock_frequency */
+DT_PROP(SWITCH_NODE, label);
+```
+
+```bash
+west build -p always -b esp32s3_devkitc/esp32s3/procpu ./etapas/e03-device-tree/
+west flash
+west espressif monitor -p /dev/ttyUSB0
+grep -n -A5 "button0:" build/zephyr/zephyr.dts
+grep -n -A12 "i2c0:" build/zephyr/zephyr.dts
+```
+
+Archivos tocados: `etapas/e03-device-tree/include/dt_props.h`, `etapas/e03-device-tree/src/dt_props.c`,
+`etapas/e03-device-tree/src/main.c`, `etapas/e03-device-tree/CMakeLists.txt`,
+`docs/evidencias/e03/03.4-dt-props-from-c.md`
+
+### Resultado
+Salida en la placa:
+
+```text
+I2C0 speed: 100000
+Switch boot label: BOOT Button
+```
+
+Contra `build/zephyr/zephyr.dts`:
+
+```text
+372:	clock-frequency = < 0x186a0 >;   /* in .../esp32s3_devkitc_procpu.dts:82 */
+1013:	label = "BOOT Button";           /* in .../esp32s3_devkitc_procpu.dts:39 */
+```
+
+Los dos coinciden (0x186A0 = 100000). El build compiló sin warnings.
+
+Algo que no esperaba: `i2c0` está `status = "disabled"` (línea 371) y aun así `DT_PROP` devuelve
+su `clock-frequency`. Las macros de propiedades se generan para el nodo aunque esté deshabilitado,
+así que `status` no impide leer el DT. Lo que cambia es si se instancia el driver.
+
+### Mediciones
+| Métrica | native_sim | ESP32-S3 | Método / comando |
+| --- | --- | --- | --- |
+| FLASH | no compila (pendiente de 3.3) | 135172 B (+48 B vs e03.3: 135124 B) | salida de `west build` |
+
+### Evidencia
+- [03.4-dt-props-from-c.md](evidencias/e03/03.4-dt-props-from-c.md) — build, flash, salida de consola y los nodos `button0` e `i2c0` del `zephyr.dts`
+
+### Qué aprendí y pendiente
+- **Aprendizaje:** `DT_PROP` no lee nada en runtime. Arma el nombre de una macro que ya existe en `devicetree_generated.h` y la expande a una constante: un entero para `clock-frequency` y un string literal para `label`. Los nombres del DT pasan a C en minúsculas y con `_` en lugar de `-` (`switch-boot` → `switch_boot`, `clock-frequency` → `clock_frequency`). Que un nodo esté `disabled` no impide leer sus propiedades.
+- **Pendiente (arrastrado de 3.3):** `native_sim` sigue sin compilar por `&button0` en `app.overlay`. Además, `dt_props.c` usa `i2c0` y `switch_boot` sin verificar que existan: al arreglar el overlay, `native_sim` va a fallar en este archivo. Eso es justo lo que tiene que cubrir 3.6.
+
 ## e03.3 — Primer overlay: alias propio `switch-boot`
 
 **Fecha:** 2026-12-13 · **Sesiones:** 1 · **Target:** esp32s3_devkitc/esp32s3/procpu
-**Zephyr:** v4.5.0-rc3-10-gbc5d59d1b665 (`bc5d59d1b66`) · **Commit:** `e03.3: primer overlay con alias propio` (-)
+**Zephyr:** v4.5.0-rc3-10-gbc5d59d1b665 (`bc5d59d1b66`) · **Commit:** `e03.3: primer overlay con alias propio` (fddd841)
 **Estado:** ✅ checkpoint verificado
 
 ### Objetivo
@@ -149,7 +221,6 @@ existiendo: ahora hay dos alias para el mismo nodo `button0`.
 
 ### Qué aprendí y pendiente
 - **Aprendizaje:** un overlay agrega o pisa propiedades sobre el árbol de la board sin tocar Zephyr. Si se llama `app.overlay` y está en la raíz de la app, el build lo toma solo. Tambien puede haber overlays especificos por placa dentro de `boards/<BOARD>.overlay`. En `zephyr.dts` los comentarios `/* in archivo:línea */` permiten ver qué propiedad vino de cada archivo.
-- **Pendiente:** 3.4, leer desde C una propiedad numérica y un string del DT.
 - **Pendiente (bloquea 3.6 y la regla de los dos targets):** `app.overlay` se aplica a todas las placas y `native_sim` no tiene la etiqueta `button0`. Al compilar para `native_sim` el build se corta en CMake con `devicetree error: /aliases: undefined node label 'button0'`, antes de que pueda aparecer mi propio mensaje de error. Solución prevista: mover el alias a un overlay específico de la placa (`boards/esp32s3_devkitc_procpu.overlay`, confirmando el nombre con `Found devicetree overlay:`).
 
 ## e03.2 — Alias y pin reales del nodo `gpio-keys`

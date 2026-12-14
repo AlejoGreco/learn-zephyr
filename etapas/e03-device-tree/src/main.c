@@ -1,6 +1,7 @@
 #include <zephyr/kernel.h>
 
 #include "saludos.h"
+#include "dt_props.h"
 #include "feat_conditional.h"
 
 int main(void)
@@ -14,6 +15,8 @@ int main(void)
     else {
         printk("Feature conditional is disabled!\n");
     }
+
+    dt_props_print();
 
     return 0;
 }
