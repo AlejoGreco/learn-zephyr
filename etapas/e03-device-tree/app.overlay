@@ -1,5 +1,25 @@
+#include <zephyr/dt-bindings/pinctrl/esp32s3-pinctrl.h>
+
 / {
     aliases {
         switch-boot = &button0;
     };
 };
+
+&i2c0 {
+    status = "okay";
+    pinctrl-0 = <&i2c0_custom>;
+    pinctrl-names = "default";
+};
+
+&pinctrl {
+    i2c0_custom: i2c0_custom {
+        group1 { 
+            pinmux = < I2C0_SDA_GPIO15 >,< I2C0_SCL_GPIO16 >; 
+            bias-pull-up;
+            drive-open-drain;
+            output-high;
+        };
+    };
+};
+

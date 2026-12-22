@@ -90,10 +90,120 @@ Blobs de RF, `--reset-type watchdog-reset`, alias de LED/botón, puerto USB de c
 
 <!-- Pegá las entradas nuevas debajo de esta línea, la más reciente arriba. -->
 
+## e03.5 — Bus I2C habilitado con pines propios vía `pinctrl`
+
+**Fecha:** 2026-12-22 · **Sesiones:** 1 · **Target:** esp32s3_devkitc/esp32s3/procpu
+**Zephyr:** v4.5.0-rc3-10-gbc5d59d1b665 (`bc5d59d1b66`) · **Commit:** `e03.5: bus i2c0 habilitado con pines propios` (-)
+**Estado:** ✅ checkpoint verificado
+
+### Objetivo
+Habilitar `i2c0` desde el overlay y asignarle pines elegidos por mí mediante un grupo propio en `pinctrl`.
+Checkpoint: el nodo del bus queda `status = "okay"` y con los pines que elegí.
+
+### Qué hice
+1. Listé las combinaciones posibles de I2C0 en el header de macros de pinmux del SoC (en lugar de escribir el valor en hexa):
+   ```bash
+   grep -E "define I2C0_(SDA|SCL)_GPIO" ~/zephyrproject/zephyr/include/zephyr/dt-bindings/pinctrl/esp32s3-pinctrl.h
+   ```
+2. Busqué conflictos en los archivos de la placa para cada GPIO candidato. GPIO10 lo usa `spi2`, que está
+   habilitado (`SPIM2_CSEL_GPIO10`). GPIO15 y GPIO16 están libres:
+   ```bash
+   grep -n "GPIO15>" ~/zephyrproject/zephyr/boards/espressif/esp32s3_devkitc/*.dtsi
+   ```
+3. Escribí el overlay: un grupo nuevo `i2c0_custom` dentro de `&pinctrl`, y `&i2c0` con `status = "okay"`
+   apuntando a ese grupo:
+   ```dts
+   #include <zephyr/dt-bindings/pinctrl/esp32s3-pinctrl.h>
+
+   &i2c0 {
+       status = "okay";
+       pinctrl-0 = <&i2c0_custom>;
+       pinctrl-names = "default";
+   };
+
+   &pinctrl {
+       i2c0_custom: i2c0_custom {
+           group1 {
+               pinmux = <I2C0_SDA_GPIO15>, <I2C0_SCL_GPIO16>;
+               bias-pull-up;
+               drive-open-drain;
+               output-high;
+           };
+       };
+   };
+   ```
+4. Compilé desde cero y revisé `i2c0`, `i2c0_custom` y `spi2` en `build/zephyr/zephyr.dts`:
+   ```bash
+   west build -p always -b esp32s3_devkitc/esp32s3/procpu ./etapas/e03-device-tree/
+   grep -n -A12 "i2c0:" build/zephyr/zephyr.dts
+   grep -n -A12 "i2c0_custom:" build/zephyr/zephyr.dts
+   ```
+
+Archivos tocados: `etapas/e03-device-tree/app.overlay`, `docs/evidencias/e03/03.5-dt-enable-i2c-bus.md`
+
+### Resultado
+```text
+372:  status = "okay";               /* in .../app.overlay:10 */
+373:  pinctrl-0 = < &i2c0_custom >;  /* in .../app.overlay:11 */
+374:  pinctrl-names = "default";     /* in .../app.overlay:12 */
+...
+1000:   pinmux = < 0x2d168f >,
+1001:            < 0x2c9650 >;
+```
+
+En e03.4, `i2c0` estaba `disabled`. Ahora queda `okay`, y el comentario de origen apunta a mi overlay.
+Para comprobar que los pines son los que elegí, decodifiqué el `pinmux` con `ESP32_PINMUX(pin, sig_in, sig_out)`
+de `esp-pinctrl-common.h` (pin en los bits 0–5, señal de entrada en los bits 6–14, señal de salida en los bits 15–23):
+
+| Valor | Pin | Señal (in/out) | Macro |
+| --- | --- | --- | --- |
+| `0x2d168f` | 15 | 90 / 90 = `ESP_I2CEXT0_SDA` | `I2C0_SDA_GPIO15` |
+| `0x2c9650` | 16 | 89 / 89 = `ESP_I2CEXT0_SCL` | `I2C0_SCL_GPIO16` |
+
+### Mediciones
+| Métrica | native_sim | ESP32-S3 | Método / comando |
+| --- | --- | --- | --- |
+| FLASH | no compila (pendiente de 3.3) | 135172 B (igual que e03.4) | salida de `west build` |
+
+FLASH no cambió porque `CONFIG_I2C` no está activado (`# CONFIG_I2C is not set` en `build/zephyr/.config`).
+El nodo `okay` genera las macros del DT, pero el driver solo se compila si además está activado su Kconfig.
+En la práctica, el bus todavía no existe en runtime.
+
+### Evidencia
+- [03.5-dt-enable-i2c-bus.md](evidencias/e03/03.5-dt-enable-i2c-bus.md) — búsqueda de macros y de conflictos, build, nodos `i2c0`, `i2c0_custom`, `spi2` y `spim2_default` del `zephyr.dts`
+
+### Problemas y diagnóstico
+- **Síntoma:** el primer borrador del overlay tenía `&i2c0 { }` dentro de `soc { }`, `&pinctrl { }` dentro de `/ { }`,
+  `pinctrl-names = "custom_pins"`.
+- **Causa raíz:** un bloque `&label { }` modifica un nodo existente, así que va en el nivel raíz del archivo
+  y no dentro de otro nodo. Los nombres de estado de `pinctrl-names` son fijos (`"default"` y,
+  opcionalmente, `"sleep"`), y el driver busca `"default"`.
+- **Arreglo:** pasé los dos bloques `&...` al nivel raíz, puse `pinctrl-names = "default"`
+  y usé macros de `esp32s3-pinctrl.h` con su `#include`.
+- **Síntoma 2:** la primera elección, GPIO10/GPIO11, choca con `spi2`, que la placa habilita por defecto.
+- **Causa raíz:** Zephyr no detecta dos periféricos que usan el mismo pin. El build compila sin errores
+  y, al arrancar, gana el driver que se inicializa último.
+- **Método para la próxima vez:** antes de elegir un pin, buscar `GPIO<n>>` en los `.dtsi` de la placa
+  y confirmar en `zephyr.dts` si ese periférico está `okay`. Las alternativas son deshabilitar el periférico
+  que molesta (`&spi2 { status = "disabled"; };`) o usar otro pin.
+
+### Particularidades de la placa
+- `spi2` viene `okay` en `esp32s3_devkitc` con CS en GPIO10 y MOSI en GPIO11.
+- Pines del ESP32-S3 que conviene evitar: los de strapping (0, 3, 45, 46), los de USB (19, 20) y los de la flash/PSRAM (26–32,
+  y 33–37 en módulos con PSRAM octal).
+
+### Qué aprendí y pendiente
+- **Aprendizaje:** cambiar los pines de un periférico tiene dos partes. Primero se define un grupo en `&pinctrl` con
+  macros `<PERIF>_<SEÑAL>_GPIO<n>`, que salen de `dt-bindings/pinctrl/<soc>-pinctrl.h`. Después se apunta
+  `pinctrl-0` del periférico a ese grupo, manteniendo `pinctrl-names = "default"`. Los conflictos de pines no los
+  detecta nadie, así que hay que buscarlos a mano. `status = "okay"` no basta para tener el bus: también hace falta `CONFIG_I2C=y`.
+- **Pendiente:** activar `CONFIG_I2C` cuando se use el bus (etapa de sensores) y verificar en runtime con
+  `device_is_ready()`. Sigue abierto el `native_sim` de 3.3/3.4, que cubre 3.6.
+
 ## e03.4 — Propiedades del DT leídas desde C
 
 **Fecha:** 2026-12-13 · **Sesiones:** 1 · **Target:** esp32s3_devkitc/esp32s3/procpu
-**Zephyr:** v4.5.0-rc3-10-gbc5d59d1b665 (`bc5d59d1b66`) · **Commit:** `e03.4: propiedades del DT leidas desde C` (-)
+**Zephyr:** v4.5.0-rc3-10-gbc5d59d1b665 (`bc5d59d1b66`) · **Commit:** `e03.4: propiedades del DT leidas desde C` (815fc00)
 **Estado:** ✅ checkpoint verificado
 
 ### Objetivo
