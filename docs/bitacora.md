@@ -90,10 +90,83 @@ Blobs de RF, `--reset-type watchdog-reset`, alias de LED/botón, puerto USB de c
 
 <!-- Pegá las entradas nuevas debajo de esta línea, la más reciente arriba. -->
 
+## e03.6 — Guardas de compilación para nodos y propiedades del DT
+
+**Fecha:** 2026-12-25 · **Sesiones:** 1 · **Target:** ambos
+**Zephyr:** v4.5.0-rc3-10-gbc5d59d1b665 (`bc5d59d1b66`) · **Commit:** `e03.6: guardas de compilacion para el devicetree` (-)
+**Estado:** ✅ checkpoint verificado
+
+### Objetivo
+Que la falta de un nodo o propiedad que usa la app corte el build con un mensaje mío y entendible.
+Checkpoint: compilar para `native_sim`, que no tiene el alias `switch-boot`, produce mi mensaje y no un error de macro indescifrable.
+
+### Qué hice
+1. Moví `app.overlay` a `boards/esp32s3_devkitc_esp32s3_procpu.overlay`, sin cambiar el contenido. `app.overlay` se
+   aplicaba a cualquier placa, y en `native_sim` fallaba por `&button0` (pendiente de 3.3) antes de llegar a compilar C.
+2. Agregué en `dt_props.c` guardas de preprocesador para los nodos, con el resto del módulo dentro del `#else`:
+   ```c
+   #if !DT_NODE_HAS_STATUS_OKAY(SWITCH_NODE)
+   #error "Falta el alias 'switch-boot' o su nodo no esta en okay: definilo en boards/<board>.overlay"
+   #elif !DT_NODE_HAS_STATUS_OKAY(I2C0_NODE)
+   #error "El nodo i2c0 no existe o no esta en okay"
+   #else
+   /* ... funciones que usan DT_PROP ... */
+   #endif
+   ```
+3. Agregué `BUILD_ASSERT` para las propiedades: `clock-frequency` de `i2c0` mayor a 1000 Hz y existencia de `label` en el
+   nodo de `switch-boot`.
+4. Compilé desde cero para los dos targets:
+   ```bash
+   west build -p always -b esp32s3_devkitc/esp32s3/procpu ./etapas/e03-device-tree/
+   west build -p always -b native_sim ./etapas/e03-device-tree/
+   ```
+
+Archivos tocados: `etapas/e03-device-tree/src/dt_props.c`, `etapas/e03-device-tree/app.overlay` (eliminado),
+`etapas/e03-device-tree/boards/esp32s3_devkitc_esp32s3_procpu.overlay` (nuevo), `docs/evidencias/e03/03.6-dt-guards.md`
+
+### Resultado
+**ESP32-S3:** compila. CMake encuentra solo el overlay de la placa y las guardas pasan:
+
+```text
+-- Found devicetree overlay: .../etapas/e03-device-tree/boards/esp32s3_devkitc_esp32s3_procpu.overlay
+```
+
+**native_sim:** el devicetree se genera bien (ya no se aplica el overlay del ESP32-S3) y el build se corta en `dt_props.c` con mi mensaje:
+
+```text
+.../src/dt_props.c:10:2: error: #error "Falta el alias 'switch-boot' o su nodo no esta en okay: definilo en boards/<board>.overlay"
+ninja: build stopped: subcommand failed.
+```
+
+Es el único error de ese archivo. La guarda que actúa es la del alias, no la de `i2c0`: `native_sim` sí tiene un `i2c0`
+en `okay` (emulado, `zephyr,i2c-emul-controller`).
+
+### Mediciones
+| Métrica | native_sim | ESP32-S3 | Método / comando |
+| --- | --- | --- | --- |
+| FLASH | no compila (esperado: actúa la guarda) | 135172 B (igual que e03.5) | salida de `west build` |
+
+Las guardas se resuelven en compilación y no suman FLASH.
+
+### Evidencia
+- [03.6-dt-guards.md](evidencias/e03/03.6-dt-guards.md) — build correcto en ESP32-S3 y build de `native_sim` cortado por el `#error`
+
+### Qué aprendí y pendiente
+- **Aprendizaje:** `#error` no frena el análisis del resto del archivo, por eso el código que usa `DT_PROP` va en el `#else`:
+  si no, a mi mensaje se le sumarían los errores de macro que quería evitar. Uso `#if` + `#error` para decidir si el código
+  se compila (existencia del nodo) y `BUILD_ASSERT` para validar valores dentro de código que ya se compila. Lo que depende
+  de una placa va en `boards/<board>.overlay`, y `app.overlay` queda para lo común a todas.
+- **Pendiente:**
+  - Solo se ejercitó la guarda del alias. Faltan probar la de `i2c0` y los dos `BUILD_ASSERT`; en el de `label`, ver si el
+    `DT_PROP` de la línea siguiente agrega su propio error cuando la propiedad no existe.
+  - Regla de los dos targets: `native_sim` no compila a propósito en este micro-paso. Falta decidir si para el entregable
+    se agrega un `boards/native_sim.overlay` con su propio `switch-boot`.
+  - Criterios de aceptación y defensa de la etapa.
+
 ## e03.5 — Bus I2C habilitado con pines propios vía `pinctrl`
 
 **Fecha:** 2026-12-22 · **Sesiones:** 1 · **Target:** esp32s3_devkitc/esp32s3/procpu
-**Zephyr:** v4.5.0-rc3-10-gbc5d59d1b665 (`bc5d59d1b66`) · **Commit:** `e03.5: bus i2c0 habilitado con pines propios` (-)
+**Zephyr:** v4.5.0-rc3-10-gbc5d59d1b665 (`bc5d59d1b66`) · **Commit:** `e03.5: bus i2c0 habilitado con pines propios` (24ec356)
 **Estado:** ✅ checkpoint verificado
 
 ### Objetivo
