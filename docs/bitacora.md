@@ -90,10 +90,42 @@ Blobs de RF, `--reset-type watchdog-reset`, alias de LED/botón, puerto USB de c
 
 <!-- Pegá las entradas nuevas debajo de esta línea, la más reciente arriba. -->
 
+## Defensa e03
+
+**Entregable:** overlay propio + módulo C que lee el DT + mapa del árbol con el diff del overlay:
+
+- Overlay: `etapas/e03-device-tree/boards/esp32s3_devkitc_esp32s3_procpu.overlay` (alias `switch-boot`, `i2c0` en `okay` con SDA = GPIO15 y SCL = GPIO16).
+- Módulo C: `etapas/e03-device-tree/src/dt_props.c` (lee `clock-frequency` de `i2c0` y `label` del botón, con guardas de compilación).
+- Mapa del árbol: [dt-mapa.md](evidencias/e03/dt-mapa.md). Diff del overlay (alias): [03.3-dt-first-overlay.md](evidencias/e03/03.3-dt-first-overlay.md). Nodo `i2c0` final: [03.5-dt-enable-i2c-bus.md](evidencias/e03/03.5-dt-enable-i2c-bus.md).
+
+**Regla de los dos targets:** compila en ESP32-S3 (FLASH 135172 B). En `native_sim` el build se corta a propósito con mi `#error`, que es el checkpoint de 3.6: [03.6-dt-guards.md](evidencias/e03/03.6-dt-guards.md).
+
+**1. ¿Por qué un alias es mejor que un node label para código portable?**
+
+Respuesta: El alias es mejor para el código portable porque evita que la app tenga que conocer labels que en general provienen de la definición del devicetree de la placa.
+Al usar el alias se puede cambiar de placa, el código de la app no cambia y se compila solo cambiando el target. Si algún node label no existe al cambiar de target, tendremos un error de compilación/devicetree y, en este último, es donde se arregla.
+
+**2. ¿Qué rol cumple `pinctrl` en el ESP32-S3 y por qué es más central que en un STM32?**
+
+Respuesta: permite vincular los pines físicos con los periféricos del microprocesador. En el ESP32 es más central porque tiene un sistema de matriz para la asignación de pines donde casi cualquier pin se puede vincular con cualquier periférico a diferencia de otras arquitecturas, donde cada pin tiene solo algunas funciones limitadas fijadas a priori.
+
+**3. ¿Qué archivo determina qué propiedades son válidas y obligatorias para un nodo?**
+
+Respuesta: Los archivos que se encargan de validar las propiedades de un nodo de devicetree son los bindings YAML ubicados en `zephyr/dts/bindings/<tipo>/<compatible>.yaml` o pueden ser propios en la app `dts/bindings/`, para nodos custom. Se relacionan con un nodo de devicetree a través de la propiedad `compatible`, la cual debe coincidir en ambos y una propiedad obligatoria se fuerza desde un binding mediante `required: true` en la definición de cada prop.
+
+**Criterio 4: `status = "okay"` vs `"disabled"` en términos de qué código se genera**
+
+Respuesta: El nodo aparece en el devicetree final y sus propiedades generan macros de C aunque esté deshabilitado. Lo que cambia con `status` es:
+
+- **En Kconfig:** si hay al menos un nodo `okay` con ese `compatible`, el símbolo `DT_HAS_<compatible>_ENABLED` queda en `y`. El driver lo usa con `depends on` para poder habilitarse.
+- **Dentro del driver:** si el nodo no está `okay`, el preprocesador descarta su inicialización (`#if DT_NODE_HAS_STATUS_OKAY(...)` en `i2c_esp32.c`), así que el código de esa instancia no se genera.
+
+Que el nodo esté habilitado no significa que el driver se compile: también tiene que estar habilitada su opción de Kconfig. Por eso en e03.5 la FLASH no cambió al poner `i2c0` en `okay`: `CONFIG_I2C` no está activado.
+
 ## e03.6 — Guardas de compilación para nodos y propiedades del DT
 
 **Fecha:** 2026-12-25 · **Sesiones:** 1 · **Target:** ambos
-**Zephyr:** v4.5.0-rc3-10-gbc5d59d1b665 (`bc5d59d1b66`) · **Commit:** `e03.6: guardas de compilacion para el devicetree` (-)
+**Zephyr:** v4.5.0-rc3-10-gbc5d59d1b665 (`bc5d59d1b66`) · **Commit:** `e03.6: guardas de compilacion para el devicetree` (7447772)
 **Estado:** ✅ checkpoint verificado
 
 ### Objetivo
@@ -157,11 +189,14 @@ Las guardas se resuelven en compilación y no suman FLASH.
   se compila (existencia del nodo) y `BUILD_ASSERT` para validar valores dentro de código que ya se compila. Lo que depende
   de una placa va en `boards/<board>.overlay`, y `app.overlay` queda para lo común a todas.
 - **Pendiente:**
-  - Solo se ejercitó la guarda del alias. Faltan probar la de `i2c0` y los dos `BUILD_ASSERT`; en el de `label`, ver si el
-    `DT_PROP` de la línea siguiente agrega su propio error cuando la propiedad no existe.
-  - Regla de los dos targets: `native_sim` no compila a propósito en este micro-paso. Falta decidir si para el entregable
-    se agrega un `boards/native_sim.overlay` con su propio `switch-boot`.
-  - Criterios de aceptación y defensa de la etapa.
+  - (opcional) Si falta `label`, sale mi mensaje pero también el error de macro del `DT_PROP` de la línea siguiente:
+    `BUILD_ASSERT` no evita que se compile el resto. Se arregla con el mismo patrón `#if`/`#else` que usé para los nodos.
+- **Resuelto:**
+  - Guardas que faltaba probar, compiladas para ESP32-S3 sobre copias de la app con el overlay modificado: `i2c0` en
+    `disabled` y `clock-frequency = <500>` cortan el build solo con mi mensaje; sin `label`, ver el pendiente.
+  - Regla de los dos targets: no se agrega `boards/native_sim.overlay`, porque el checkpoint de 3.6 pide que `native_sim`
+    se corte con mi mensaje.
+  - Criterios de aceptación y defensa de la etapa (ver "Defensa e03").
 
 ## e03.5 — Bus I2C habilitado con pines propios vía `pinctrl`
 

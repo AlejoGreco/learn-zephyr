@@ -297,7 +297,7 @@ Copiala a tu `README.md`. La columna **Requiere** te dice qué podés empezar ho
 | 0 | Entorno, west y toolchain | tronco | — | ambos | ✅ |
 | 1 | Anatomía de la app y build system | tronco | E0 | ambos | ✅ |
 | 2 | Kconfig | tronco | E1 | ambos | ✅ |
-| 3 | Devicetree | tronco | E1 | ambos | ⬜ |
+| 3 | Devicetree | tronco | E1 | ambos | ✅ |
 | 4 | Modelo de drivers y GPIO | H | E3 | ESP32-S3 | ⬜ |
 | 5 | Threads y scheduling | K | E1 | native_sim | ⬜ |
 | 6 | Sincronización | K | E5 | native_sim | ⬜ |
@@ -534,10 +534,10 @@ Overlay propio + módulo C que lee el DT + el mapa del árbol con el diff de tu 
 
 ### Criterios de aceptación
 
-- [ ] Tu overlay se refleja en `build/zephyr/zephyr.dts` (diff como evidencia).
-- [ ] El código no tiene ni una dirección de periférico, número de pin o dirección I2C hardcodeada.
-- [ ] Compilar sin el hardware produce **tu** mensaje de error.
-- [ ] Podés explicar `status = "okay"` vs `"disabled"` en términos de qué código se genera.
+- [x] Tu overlay se refleja en `build/zephyr/zephyr.dts` (diff como evidencia).
+- [x] El código no tiene ni una dirección de periférico, número de pin o dirección I2C hardcodeada.
+- [x] Compilar sin el hardware produce **tu** mensaje de error.
+- [x] Podés explicar `status = "okay"` vs `"disabled"` en términos de qué código se genera.
 
 ### Defensa
 

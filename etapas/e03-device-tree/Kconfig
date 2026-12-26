@@ -1,4 +1,4 @@
-mainmenu "Configuracion de la aplicacion e02_kconfig"
+mainmenu "Configuracion de la aplicacion e03_device_tree"
 
 menu "Mi aplicacion"
 
